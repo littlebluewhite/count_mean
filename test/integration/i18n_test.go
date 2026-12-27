@@ -1,19 +1,17 @@
 package integration
 
 import (
-	"os"
 	"testing"
 
 	"count_mean/internal/config"
 	"count_mean/internal/i18n"
 	"count_mean/internal/logging"
-	"count_mean/internal/security/fsperm"
 )
 
 // TestI18nIntegration tests the internationalization integration functionality.
 func TestI18nIntegration(t *testing.T) {
 	// 初始化日誌
-	if err := logging.InitLogger(logging.LevelInfo, "./logs", false); err != nil {
+	if err := logging.InitLogger(logging.LevelInfo, t.TempDir(), false); err != nil {
 		t.Fatalf("日誌初始化失敗: %v", err)
 	}
 
@@ -23,13 +21,7 @@ func TestI18nIntegration(t *testing.T) {
 	// 創建測試配置
 	cfg := config.DefaultConfig()
 	cfg.Language = "en-US"
-	cfg.TranslationsDir = "./test_translations"
-
-	// 確保測試目錄存在
-	if err := os.MkdirAll(cfg.TranslationsDir, fsperm.DirPerm); err != nil {
-		t.Fatalf("無法創建測試目錄: %v", err)
-	}
-	defer os.RemoveAll(cfg.TranslationsDir)
+	cfg.TranslationsDir = t.TempDir()
 
 	// 初始化國際化系統
 	if err := i18n.InitI18n(cfg.TranslationsDir); err != nil {

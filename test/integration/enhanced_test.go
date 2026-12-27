@@ -42,6 +42,7 @@ func TestIntegrationFullWorkflow(t *testing.T) {
 		InputDir:      inputDir,
 		OutputDir:     outputDir,
 		OperateDir:    operateDir,
+		Language:      "zh-TW",
 	}
 
 	// Initialize logging for tests
