@@ -18,7 +18,6 @@ type staticProvider struct {
 }
 
 func (s *staticProvider) GetValue(dataIdx, _ int) float64 { return float64(dataIdx) }
-func (s *staticProvider) Length() int                     { return s.length }
 
 // slowProvider stretches per-GetValue cost so mid-flight cancellation tests
 // can reliably observe ctx.Done() between 4096-iter checkpoints. The raw
@@ -40,8 +39,6 @@ func (s *slowProvider) GetValue(dataIdx, _ int) float64 {
 	return float64(dataIdx)
 }
 
-func (s *slowProvider) Length() int { return s.length }
-
 // TestSlidingWindow_CalculateMaxMean_PreCancelledCtx pins the new contract
 // : SlidingWindow.CalculateMaxMean accepts a context and aborts
 // when ctx is already cancelled before the first ctx check fires. Note that
@@ -56,7 +53,7 @@ func TestSlidingWindow_CalculateMaxMean_PreCancelledCtx(t *testing.T) {
 	cancel()
 
 	start := time.Now()
-	_, err := sw.CalculateMaxMean(ctx, provider, 0, 100, 0, provider.Length()-1)
+	_, err := sw.CalculateMaxMean(ctx, provider, 0, 100, 0, provider.length-1)
 	elapsed := time.Since(start)
 
 	require.Error(t, err)
@@ -90,7 +87,7 @@ func TestSlidingWindow_CalculateMaxMean_MidFlightCancel(t *testing.T) {
 	}()
 
 	start := time.Now()
-	_, err := sw.CalculateMaxMean(ctx, provider, 0, 100, 0, provider.Length()-1)
+	_, err := sw.CalculateMaxMean(ctx, provider, 0, 100, 0, provider.length-1)
 	elapsed := time.Since(start)
 
 	require.Error(t, err)
@@ -105,7 +102,7 @@ func TestSlidingWindow_CalculateMaxMean_MidFlightCancel(t *testing.T) {
 // caller cancel ctx 後 CalculateMaxMean 必須能在合理時間內回傳 ctx.Err(),不能
 // 因為 ctx check 卡在「每 4096 次才看一次」的 batch 邊界而錯過 cancel 信號。
 //
-// 過去實作:if iter%slidingWindowCtxCheckInterval == 0 — 對 500 row 的 range,
+// 過去實作:if iter%4096 == 0 — 對 500 row 的 range,
 // iter 永遠 < 4096,ctx.Done() 永遠不被 poll,中途 cancel 必須等整個 sliding
 // window 跑完才回傳 — 雖然 500 row 跑完 < 1ms 在快機上看似 OK,但 contract 上
 // 已違反「caller 可隨時取消」的 ctx 義務,且若 provider 是 slow IO-bound
@@ -116,7 +113,7 @@ func TestSlidingWindow_CalculateMaxMean_MidFlightCancel(t *testing.T) {
 // 用「整段跑完」掩蓋契約違反。
 func TestSlidingWindow_CancelsOnShortRange(t *testing.T) {
 	sw := NewSlidingWindowCalculator()
-	// 500 row << slidingWindowCtxCheckInterval (4096),每 GetValue 注入 sleep
+	// 500 row << 4096,每 GetValue 注入 sleep
 	// 確保中途 cancel 一定能被觀察到。delayEvery=10 → 50 次 sleep × 4ms = 200ms,
 	// 遠超 100ms deadline。
 	provider := &slowProvider{
@@ -129,7 +126,7 @@ func TestSlidingWindow_CancelsOnShortRange(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	_, err := sw.CalculateMaxMean(ctx, provider, 0, 50, 0, provider.Length()-1)
+	_, err := sw.CalculateMaxMean(ctx, provider, 0, 50, 0, provider.length-1)
 	elapsed := time.Since(start)
 
 	require.Error(t, err, "短 range (<4096 row) 也必須觀察 ctx 取消")
@@ -149,7 +146,7 @@ func TestSlidingWindow_CalculateMaxMean_NoCancel_HappyPath(t *testing.T) {
 	provider := &staticProvider{length: 10}
 
 	result, err := sw.CalculateMaxMean(
-		context.Background(), provider, 0, 3, 0, provider.Length()-1,
+		context.Background(), provider, 0, 3, 0, provider.length-1,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, 8.0, result.MaxMean)

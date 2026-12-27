@@ -1,9 +1,5 @@
 package models
 
-import (
-	calcerrors "count_mean/internal/errors"
-)
-
 // EMGData 代表 EMG 數據的結構.
 type EMGData struct {
 	Time     float64   `json:"time"`
@@ -38,15 +34,6 @@ func (d *EMGDataset) DataPointCount() int {
 // IsEmpty 檢查數據集是否為空.
 func (d *EMGDataset) IsEmpty() bool {
 	return d == nil || len(d.Data) == 0
-}
-
-// Validate 驗證數據集是否有效.
-func (d *EMGDataset) Validate() error {
-	if d.IsEmpty() {
-		return calcerrors.ErrEmptyDataset
-	}
-
-	return nil
 }
 
 // MaxMeanResult 代表最大平均值計算結果.

@@ -7,22 +7,10 @@ import (
 	"count_mean/internal/models"
 )
 
-// slidingWindowCtxCheckInterval 是 CalculateMaxMean 內 hot-loop 的「批次邊界」
-// 計數,用於 修正前的 4096-iter 批次檢查。修法後改為「每輪 select-default
-// 檢查 ctx」(per-iter),這個常數已不再用於控流,僅保留 doc 對齊歷史說明。
-// 4096 的 throughput / cancel-latency 折衷論證仍見 commit。
-//
-// 修法後 hot-loop overhead 雖略增 (select-default 在 hot path 約 +1ns/iter,
-// 1M-iter sliding window 約 +1ms),但對 trimmed range < 4096 row 也能立即響應
-// cancel,契約完整性 > 0.01% 額外開銷。
-const slidingWindowCtxCheckInterval = 4096
-
 // DataProvider 提供滑動窗口計算所需的數據訪問接口.
 type DataProvider interface {
 	// GetValue 獲取指定數據索引和通道索引的值.
 	GetValue(dataIdx, channelIdx int) float64
-	// Length 返回數據長度.
-	Length() int
 }
 
 // SlidingWindowResult 滑動窗口計算結果.
@@ -80,7 +68,7 @@ func (*SlidingWindowCalculator) CalculateMaxMean(
 	// 使用增量滑動窗口計算後續窗口
 	//
 	// 從「每 4096 iter 才檢查 ctx」改成每輪檢查。
-	// 過去 batch check 對 trimmed range < slidingWindowCtxCheckInterval 完全不響應
+	// 過去 batch check 對 trimmed range < 4096 row 完全不響應
 	// cancel — iter 永遠 < 4096,batch 條件永遠 false。修正後每輪都 select-default
 	// poll ctx.Done(),hot-loop overhead 增加 ~1ns/iter (select 無 case ready 時
 	// runtime fast-path),trade-off 對短 range 提供契約完整性。
@@ -207,11 +195,6 @@ func (p *EMGDatasetProvider) GetValue(dataIdx, channelIdx int) float64 {
 	}
 
 	return row.Channels[channelIdx]
-}
-
-// Length 返回數據長度.
-func (p *EMGDatasetProvider) Length() int {
-	return len(p.dataset.Data)
 }
 
 // GetTime 獲取指定索引的時間值.

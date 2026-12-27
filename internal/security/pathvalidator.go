@@ -39,8 +39,7 @@ var (
 
 // Path length constants.
 const (
-	maxPathLength   = 4096
-	nonASCIIVisible = 0x00A0 // Non-ASCII but visible characters start here
+	maxPathLength = 4096
 )
 
 // PathValidator provides secure path validation functionality.

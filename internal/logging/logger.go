@@ -30,7 +30,6 @@ const (
 	LevelInfo                  // LevelInfo represents info-level logging
 	LevelWarn                  // LevelWarn represents warning-level logging
 	LevelError                 // LevelError represents error-level logging
-	LevelFatal                 // LevelFatal represents fatal-level logging
 )
 
 // Masking thresholds.
@@ -50,8 +49,6 @@ func (l LogLevel) String() string {
 		return "WARN"
 	case LevelError:
 		return "ERROR"
-	case LevelFatal:
-		return "FATAL"
 	default:
 		return "UNKNOWN"
 	}
@@ -411,16 +408,11 @@ func maskSensitiveData(data string) string {
 	return string(dataRunes[:1]) + "****"
 }
 
-// WithError adds error context to the logger.
-func (l *Logger) WithError(err error) *Logger {
-	return l.WithContext("error", err.Error())
-}
-
-// logImpl 是所有 log level 的共用實作。skip 由各入口依呼叫深度傳入
-// (直接方法與包級 wrapper 繞過方法後都是 3),用於 addCallerInfo 精準定位呼叫端。
+// logImpl 是所有 log level 的共用實作。必須由各入口(直接方法、包級 wrapper)直接呼叫,
+// 不可再多包一層:addCallerInfo 依固定呼叫深度定位呼叫端。
 // context 為 variadic,在此統一取 context[0](方法與 wrapper 各自把自己的可變參數
 // 透傳進來,省去逐處重複的 ctx 提取)。
-func (l *Logger) logImpl(skip int, level LogLevel, message string, err error, context ...map[string]any) {
+func (l *Logger) logImpl(level LogLevel, message string, err error, context ...map[string]any) {
 	if level < l.level {
 		return
 	}
@@ -438,7 +430,7 @@ func (l *Logger) logImpl(skip int, level LogLevel, message string, err error, co
 		Context:   make(map[string]any),
 	}
 
-	addCallerInfo(&entry, skip)
+	addCallerInfo(&entry)
 
 	for k, v := range l.contextData {
 		entry.Context[k] = l.sanitizeContextValue(v)
@@ -458,9 +450,9 @@ func (l *Logger) logImpl(skip int, level LogLevel, message string, err error, co
 }
 
 // addCallerInfo adds caller information to the log entry.
-// skip 是傳給 runtime.Caller 的呼叫深度(由 logImpl 依呼叫路徑決定)。
-func addCallerInfo(entry *LogEntry, skip int) {
-	if pc, file, line, ok := runtime.Caller(skip); ok {
+// 深度固定為 3:addCallerInfo ← logImpl ← 入口 ← 呼叫端。
+func addCallerInfo(entry *LogEntry) {
+	if pc, file, line, ok := runtime.Caller(3); ok {
 		entry.File = filepath.Base(file)
 		entry.Line = line
 
@@ -620,101 +612,22 @@ func (l *Logger) writeText(entry *LogEntry) {
 
 // Debug logs a debug message.
 func (l *Logger) Debug(message string, context ...map[string]any) {
-	l.logImpl(3, LevelDebug, message, nil, context...)
+	l.logImpl(LevelDebug, message, nil, context...)
 }
 
 // Info logs an info message.
 func (l *Logger) Info(message string, context ...map[string]any) {
-	l.logImpl(3, LevelInfo, message, nil, context...)
+	l.logImpl(LevelInfo, message, nil, context...)
 }
 
 // Warn logs a warning message.
 func (l *Logger) Warn(message string, context ...map[string]any) {
-	l.logImpl(3, LevelWarn, message, nil, context...)
+	l.logImpl(LevelWarn, message, nil, context...)
 }
 
 // Error logs an error message.
 func (l *Logger) Error(message string, err error, context ...map[string]any) {
-	l.logImpl(3, LevelError, message, err, context...)
-}
-
-// exitFunc is the function used to exit the process when Fatal is called.
-// Tests can override this to capture exit calls without terminating the test runner.
-//
-//nolint:gochecknoglobals // intentional indirection for testability
-var exitFunc = os.Exit
-
-// syncer 是「能對底層 fd 觸發 fsync」的最小介面。*os.File / *SizeRotatingWriter
-// 都實作 Sync() error,Fatal flush 用 interface assertion 偵測即可,不必綁定具體
-// 型別。bytes.Buffer / io.MultiWriter 等 in-memory / composite writer 無 Sync
-// 介面,assertion 失敗即 skip(no-op fallback)— 對它們而言 flush 也沒實際意義。
-//
-// ⚠️ fsync 僅作用於「直接是 *os.File / *SizeRotatingWriter」的 output:io.MultiWriter
-// 本身不實作 Sync,且不會把 Sync 語意轉發給它包裝的 inner writer。因此 InitLogger
-// 建的 default logger(output 是 MultiWriter(fileLogger, os.Stdout))對它呼叫 Fatal 時
-// 這道 sync 是 no-op — 真正需要 flush-to-disk 的程式碼必須對持有底層 *os.File 的
-// logger(例如 defaultFileLogger)呼叫,而非經 MultiWriter 包裝後的 default logger。
-type syncer interface {
-	Sync() error
-}
-
-// flusher 是「能 flush buffered output」的最小介面。stdlib *bufio.Writer 實作 Flush()。
-// 與 syncer 並列,讓 Fatal 同時 drain buffered + sync 到 disk(不同 layer 都覆蓋)。
-type flusher interface {
-	Flush() error
-}
-
-// Fatal logs a fatal message and exits.
-//
-// 透過 exitFunc 注入點允許 test override，不再硬綁 os.Exit。
-// 生產環境行為不變（exitFunc 預設為 os.Exit），測試可改寫 exitFunc 捕捉
-// Fatal 的觸發次數與 status code，避免 testing harness 直接被殺。
-//
-// # Flush before exit
-//
-// os.Exit 不執行任何 deferred function、不 close fd、kernel page cache 不 sync —
-// 對 file-backed logger,最後一筆 Fatal log 可能還停留在 page cache 就被截斷。
-// 對 audit / crash forensics 場景(EMG 醫療資料 + 系統 panic),最關鍵的 Fatal
-// 訊息丟失是不可接受的。
-//
-// 解法:exitFunc 之前對 l.output 嘗試 Flush + Sync。寫入順序:
-//
-//  1. l.logImpl(3, LevelFatal, ...) — fmt.Fprintf 到 output(io.Writer)
-//  2. flusher.Flush() — drain *bufio.Writer / composite buffered writer
-//  3. syncer.Sync() — 對 *os.File 觸發 fsync,page cache → disk
-//  4. exitFunc(1) — 不可逆退出
-//
-// MultiWriter / nopCloser 等不實作 syncer/flusher 的 output 是 no-op fallback,
-// 對它們 sync 也沒實際意義(stdout / stderr 由 OS 在 process exit 自己 flush)。
-// Sync/Flush 任何失敗都 ignore — Fatal 必須抵達 exit,不能因 IO 失敗 hang。
-func (l *Logger) Fatal(message string, err error, context ...map[string]any) {
-	l.logImpl(3, LevelFatal, message, err, context...)
-	l.flushAndExit()
-}
-
-// flushAndExit 在 Fatal 之後執行:drain buffered writer + sync to disk,再 exitFunc 退出。
-// 抽出共用,讓 (*Logger).Fatal 與包級 Fatal 都能在 logImpl(skip=3) 之後走相同退出路徑。
-//
-// os.Exit 不執行 deferred、不 close fd、page cache 不 sync — file-backed logger 的最後
-// 一筆 Fatal log 可能停在 page cache 就被截斷。順序:flusher 在前(buffered→underlying)、
-// syncer 在後(underlying→fsync)。MultiWriter / stdout 等不實作 syncer/flusher 為 no-op
-// fallback。Sync/Flush 任何失敗都 ignore — Fatal 必須抵達 exit,不能因 IO 失敗 hang。
-//
-// ⚠️ 已知限制:fsync 僅作用於底層直接是 *os.File / *SizeRotatingWriter 的 output,經
-// io.MultiWriter 包裝後同步語意不會傳遞給 inner *os.File。InitLogger 建的 default logger
-// output 是 MultiWriter,故對它走的 Fatal,這道 syncer 是 no-op(目前生產零 Fatal caller,
-// 風險僅理論上)。若未來需保證 Fatal 落盤,應對持有底層 file 的 logger 呼叫,而非
-// MultiWriter-wrapped default logger。
-func (l *Logger) flushAndExit() {
-	if f, ok := l.output.(flusher); ok {
-		_ = f.Flush() //nolint:errcheck // best-effort drain; Fatal must reach exitFunc
-	}
-	if s, ok := l.output.(syncer); ok {
-		_ = s.Sync() //nolint:errcheck // best-effort fsync; Fatal must reach exitFunc
-	}
-
-	//nolint:revive // deep-exit is intentional for Fatal level logging
-	exitFunc(1)
+	l.logImpl(LevelError, message, err, context...)
 }
 
 // Default logger instance + initialization guards.
@@ -918,29 +831,17 @@ func GetLogger(module ...string) *Logger {
 	return logger
 }
 
-// Debug logs a debug message using the default logger.
-func Debug(message string, context ...map[string]any) {
-	GetLogger().logImpl(3, LevelDebug, message, nil, context...)
-}
-
 // Info logs an info message using the default logger.
 func Info(message string, context ...map[string]any) {
-	GetLogger().logImpl(3, LevelInfo, message, nil, context...)
+	GetLogger().logImpl(LevelInfo, message, nil, context...)
 }
 
 // Warn logs a warning message using the default logger.
 func Warn(message string, context ...map[string]any) {
-	GetLogger().logImpl(3, LevelWarn, message, nil, context...)
+	GetLogger().logImpl(LevelWarn, message, nil, context...)
 }
 
 // Error logs an error message using the default logger.
 func Error(message string, err error, context ...map[string]any) {
-	GetLogger().logImpl(3, LevelError, message, err, context...)
-}
-
-// Fatal logs a fatal message using the default logger and exits.
-func Fatal(message string, err error, context ...map[string]any) {
-	l := GetLogger()
-	l.logImpl(3, LevelFatal, message, err, context...)
-	l.flushAndExit()
+	GetLogger().logImpl(LevelError, message, err, context...)
 }

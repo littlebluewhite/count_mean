@@ -22,8 +22,6 @@ const (
 	ANCHeaderRows = 11
 	// ANCDataStartLine is the 1-indexed line where data starts.
 	ANCDataStartLine = 12
-	// ANCChannelNameRow is the 0-indexed row for channel names.
-	ANCChannelNameRow = 8
 )
 
 // Motion file format constants.

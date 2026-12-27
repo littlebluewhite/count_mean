@@ -43,13 +43,6 @@ func TestOptFloat_Get(t *testing.T) {
 	assert.Equal(t, 0.0, v)
 }
 
-func TestOptFloat_OrElse(t *testing.T) {
-	assert.Equal(t, 2.5, MakeOpt(2.5).OrElse(99.0))
-	assert.Equal(t, 99.0, NoOpt().OrElse(99.0))
-	// 關鍵：MakeOpt(0).OrElse(99) 必須回 0，不能誤認為「未設定走 default」。
-	assert.Equal(t, 0.0, MakeOpt(0.0).OrElse(99.0))
-}
-
 func TestOptFloat_MarshalJSON_Set(t *testing.T) {
 	opt := MakeOpt(1.5)
 	b, err := json.Marshal(opt)

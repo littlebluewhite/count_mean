@@ -27,10 +27,10 @@ type ProgressCallback func(progress ProgressInfo)
 // ProgressTracker 代表進度追蹤器。
 //
 // 並行契約（P1-A9-2）：本 struct 故意不加 mutex 或 atomic。所有 method
-// 呼叫（包含 read-only getter GetElapsedTime / GetProgress / IsCompleted）
+// 呼叫（包含 read-only getter GetElapsedTime）
 // 都必須在同一個 goroutine 內進行，避免在熱路徑（每筆 EMG channel 結果都會
 // 呼叫 UpdateProgress）付出 lock 成本。原因：UpdateProgress 會 mutate
-// currentStep / lastUpdateAt，這些 field 沒被 atomic 包裝，從其他 goroutine
+// lastUpdateAt，這個 field 沒被 atomic 包裝，從其他 goroutine
 // 並行讀會被 race detector 抓到（即使只是讀 int / time.Time 等 word-sized
 // 型別在 ARM64 / weak memory model 仍可能 torn read）。
 //
@@ -40,13 +40,11 @@ type ProgressCallback func(progress ProgressInfo)
 //     透過 channel 把結果送回單一 collector，worker 本身從不 touch tracker。
 //
 // 若未來新增 caller 需要從多 goroutine 呼叫 ProgressTracker，必須改用 mutex
-// 包裝（或將 currentStep 改為 atomic.Int64 + 對 lastUpdateAt/callback dispatch
-// 加 mutex）。新增 caller 時請先回頭檢視這段契約。
+// 包裝（保護 lastUpdateAt 與 callback dispatch）。新增 caller 時請先回頭檢視這段契約。
 type ProgressTracker struct {
 	startTime    time.Time
 	callback     ProgressCallback
 	totalSteps   int
-	currentStep  int
 	lastUpdateAt time.Time
 	updateBuffer time.Duration // 更新間隔緩衝，避免過於頻繁的回調
 }
@@ -62,7 +60,6 @@ func NewProgressTracker(totalSteps int, callback ProgressCallback) *ProgressTrac
 		startTime:    time.Now(),
 		callback:     callback,
 		totalSteps:   totalSteps,
-		currentStep:  0,
 		lastUpdateAt: time.Time{},            // 不能初始為 time.Now(),否則首筆被抑制
 		updateBuffer: 100 * time.Millisecond, // 默認100ms更新間隔
 	}
@@ -145,7 +142,6 @@ func (pt *ProgressTracker) UpdateProgress(step int, status string, channelIndex 
 		return
 	}
 
-	pt.currentStep = step
 	pt.lastUpdateAt = now
 
 	if pt.callback == nil {
@@ -174,18 +170,4 @@ func (pt *ProgressTracker) Complete(finalStatus string) {
 // GetElapsedTime 獲取已用時間.
 func (pt *ProgressTracker) GetElapsedTime() time.Duration {
 	return time.Since(pt.startTime)
-}
-
-// GetProgress 獲取當前進度百分比.
-func (pt *ProgressTracker) GetProgress() float64 {
-	if pt.totalSteps == 0 {
-		return 0
-	}
-
-	return float64(pt.currentStep) / float64(pt.totalSteps) * 100
-}
-
-// IsCompleted 檢查是否已完成.
-func (pt *ProgressTracker) IsCompleted() bool {
-	return pt.currentStep >= pt.totalSteps
 }

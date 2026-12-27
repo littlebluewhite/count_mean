@@ -146,6 +146,9 @@ func TestProgressManager_WailsEmitter_SafeForNonWailsCtx(t *testing.T) {
 	emit(models.ProgressInfo{Percentage: 50, Status: "should not crash"})
 }
 
+// progressCtxReadyKey 是 typed test marker,用來驗證非 Wails 的 ctx key 不會觸發 emit。
+type progressCtxReadyKey struct{}
+
 // TestHasWailsEventsHandler_MatrixedCtxStates 釘住 hasWailsEventsHandler
 // 的所有分支 — 此 helper 嚴格只認 Wails native string key,不受 typed
 // test marker 影響(避免 test-only signal 誤觸發 runtime.EventsEmit Fatalf)。
@@ -180,48 +183,6 @@ func TestHasWailsEventsHandler_MatrixedCtxStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := hasWailsEventsHandler(tc.ctx)
 			assert.Equal(t, tc.want, got, "hasWailsEventsHandler mismatch for %s", tc.name)
-		})
-	}
-}
-
-// TestIsProgressCtxReady_MatrixedCtxStates 釘住 isProgressCtxReady 的
-// superset 行為:同時認 Wails native key 與 test typed key。
-//
-// 與 hasWailsEventsHandler 分離測試的理由:isProgressCtxReady 是給 test 用,
-// hasWailsEventsHandler 是給 production wailsProgressEmitter 用。兩條路徑
-// 行為差異(test marker 是否被認)是 設計的核心。
-func TestIsProgressCtxReady_MatrixedCtxStates(t *testing.T) {
-	cases := []struct {
-		name string
-		ctx  context.Context //nolint:containedctx // 測試用,刻意儲存
-		want bool
-	}{
-		{"nil_ctx", nil, false},
-		{"background_no_marker", context.Background(), false},
-		{
-			name: "wails_native_events_key",
-			ctx:  context.WithValue(context.Background(), wailsEventsCtxKey, "fake-events-handler"), //nolint:staticcheck // SA1029: simulate Wails framework
-			want: true,
-		},
-		{
-			name: "test_typed_marker_key",
-			ctx:  context.WithValue(context.Background(), progressCtxReadyKey{}, true),
-			want: true,
-		},
-		{
-			name: "both_keys_present",
-			ctx: context.WithValue(
-				context.WithValue(context.Background(), progressCtxReadyKey{}, true),
-				wailsEventsCtxKey, "fake-events-handler", //nolint:staticcheck // SA1029: simulate Wails framework
-			),
-			want: true,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := isProgressCtxReady(tc.ctx)
-			assert.Equal(t, tc.want, got, "isProgressCtxReady mismatch for %s", tc.name)
 		})
 	}
 }
@@ -308,7 +269,7 @@ func TestProgressManager_StepZeroAlwaysEmits(t *testing.T) {
 }
 
 // TestProgressManager_ConcurrentUpdateProgress_NoRace 是 補的 concurrent
-// stress test:多 goroutine 同時打 UpdateProgress + Reset + SetUpdateBuffer 必須
+// stress test:多 goroutine 同時打 UpdateProgress + SetUpdateBuffer 必須
 // 在 -race detector 下 clean 通過。
 //
 // 為什麼需要:calculator 透過 ProgressCallback 從 collector goroutine 同步呼叫
@@ -317,7 +278,7 @@ func TestProgressManager_StepZeroAlwaysEmits(t *testing.T) {
 // 三個欄位都靠 mutex 守護,任何 unsynchronized read/write 在 -race 下會被抓到。
 //
 // 此 test 用 8 個 writer × 1000 筆 progress 模擬 high-frequency calculator
-// progress + 同時頻繁 Reset() / SetUpdateBuffer() 從 UI thread,逼出可能的
+// progress + 同時頻繁 SetUpdateBuffer() 從 UI thread,逼出可能的
 // race condition。
 //
 // 為何不 t.Skip on !race:
@@ -345,7 +306,6 @@ func TestProgressManager_ConcurrentUpdateProgress_NoRace(t *testing.T) {
 
 	var (
 		wg          sync.WaitGroup
-		resetCount  atomic.Int64
 		bufferCount atomic.Int64
 	)
 
@@ -366,18 +326,6 @@ func TestProgressManager_ConcurrentUpdateProgress_NoRace(t *testing.T) {
 		}(w)
 	}
 
-	// 2 個 Reset 寫者:模擬 UI thread 啟動新一輪 analysis
-	for r := 0; r < 2; r++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < 200; i++ { //nolint:mnd // 200 次 Reset 與 writers 並發足夠抓 race
-				pm.Reset()
-				resetCount.Add(1)
-			}
-		}()
-	}
-
 	// 1 個 SetUpdateBuffer 寫者:模擬 config reload 期間調整節流
 	wg.Add(1)
 	go func() {
@@ -391,12 +339,11 @@ func TestProgressManager_ConcurrentUpdateProgress_NoRace(t *testing.T) {
 	wg.Wait()
 
 	// 行為斷言:
-	// 1) Reset / SetUpdateBuffer 真有跑完(沒被 panic 中斷)
-	assert.Equal(t, int64(400), resetCount.Load(), "Reset 應跑滿 2 writers × 200 次") //nolint:mnd
-	assert.Equal(t, int64(100), bufferCount.Load(), "SetUpdateBuffer 應跑滿 100 次")  //nolint:mnd
+	// 1) SetUpdateBuffer 真有跑完(沒被 panic 中斷)
+	assert.Equal(t, int64(100), bufferCount.Load(), "SetUpdateBuffer 應跑滿 100 次") //nolint:mnd
 
 	// 2) emit 次數 > 0(節流關了,絕大多數 update 都應 emit;不要求 == numWriters
-	//    × updatesPerWriter,因為 throttle / Reset 邊界仍會吃掉部分)
+	//    × updatesPerWriter,因為 throttle 邊界仍會吃掉部分)
 	emitCount := len(spy.snapshot())
 	assert.Positive(t, emitCount, "至少要有部分 progress 被 emit 出去 — 全 0 代表 emit pipeline 整條斷掉")
 
@@ -405,34 +352,4 @@ func TestProgressManager_ConcurrentUpdateProgress_NoRace(t *testing.T) {
 	maxExpected := numWriters * updatesPerWriter
 	assert.LessOrEqual(t, emitCount, maxExpected,
 		"emit 次數不應超過總 UpdateProgress 投入量(%d)", maxExpected)
-}
-
-// TestProgressManager_ResetClearsThrottleState 釘住 fast second run:
-// 一旦 caller 呼叫 Reset(),下一筆 UpdateProgress 必須 bypass throttle —
-// 等同「新 analysis run」訊號。沒有 Reset 的話, long-lived ProgressManager
-// 在兩次 run 之間繼承 lastUpdateAt,第二次 run 的首筆會被誤抑制。
-func TestProgressManager_ResetClearsThrottleState(t *testing.T) {
-	spy := &fakeEmitter{}
-	pm := newTestProgressManager(spy.emit)
-	pm.SetUpdateBuffer(10 * time.Second)
-
-	// 第一次 run:emit 兩筆,第二筆(50%)按 buffer 被節流
-	pm.UpdateProgress(models.ProgressInfo{CurrentStep: 1, Percentage: 10, Status: "run1 start"})
-	pm.UpdateProgress(models.ProgressInfo{CurrentStep: 5, Percentage: 50, Status: "run1 mid"})
-
-	// 模擬第二次 run 之前明確 Reset
-	pm.Reset()
-
-	// 第二次 run 的首筆(50%): 既非 CurrentStep=0 也非 100%,
-	// 必須仰賴 Reset 後的 zero lastUpdateAt 才能 bypass
-	pm.UpdateProgress(models.ProgressInfo{CurrentStep: 5, Percentage: 50, Status: "run2 start"})
-
-	sent := spy.snapshot()
-	// 預期至少 2 筆:第一筆(initial bypass) + 第二次 run 首筆(reset bypass)
-	// run1 mid 在 buffer 內會被節流,屬於正常行為
-	require.GreaterOrEqual(t, len(sent), 2,
-		"Reset() 後的首筆必須 bypass throttle (observed %d events)", len(sent))
-	// 最後一筆必須是 "run2 start"
-	assert.Equal(t, "run2 start", sent[len(sent)-1].Status,
-		"Reset 後的 UpdateProgress 應出現在 emit 串末")
 }

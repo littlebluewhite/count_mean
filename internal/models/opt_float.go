@@ -52,14 +52,6 @@ func (o OptFloat) Get() (float64, bool) {
 	return o.Value, o.Set
 }
 
-// OrElse 回傳 Value 或 default（未提供時走 default）。
-func (o OptFloat) OrElse(def float64) float64 {
-	if o.Set {
-		return o.Value
-	}
-	return def
-}
-
 // MarshalJSON 將已標定值輸出為 bare number，未標定值輸出為 null。
 // 與既有 JSON 線格式相容：手寫 JSON 用 `"P0": 0.13` 仍能正確 unmarshal。
 //

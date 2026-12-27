@@ -138,7 +138,7 @@ func TestLocaleDetection(t *testing.T) {
 	locale := i18nInstance.DetectSystemLocale()
 
 	// 確保返回的是支持的語言
-	supportedLocales := i18nInstance.GetSupportedLocales()
+	supportedLocales := GetSupportedLocales()
 	found := false
 
 	for _, supported := range supportedLocales {
@@ -154,9 +154,7 @@ func TestLocaleDetection(t *testing.T) {
 }
 
 func TestI18n_SupportedLocales(t *testing.T) {
-	i18nInstance := NewI18n()
-
-	locales := i18nInstance.GetSupportedLocales()
+	locales := GetSupportedLocales()
 	expectedLocales := []Locale{LocaleZhTW, LocaleZhCN, LocaleEnUS, LocaleJaJP}
 
 	if len(locales) != len(expectedLocales) {

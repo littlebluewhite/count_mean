@@ -92,16 +92,3 @@ func TestCalculatorError_WithContext(t *testing.T) {
 		t.Errorf("Context[window_size] = %v, want 100", err.Context["window_size"])
 	}
 }
-
-func TestWrapParseError(t *testing.T) {
-	wrappedErr := WrapParseError(10, 5, errParsing)
-
-	expectedMsg := "parsing error at row 10, col 5: parsing failed"
-	if wrappedErr.Error() != expectedMsg {
-		t.Errorf("WrapParseError() = %v, want %v", wrappedErr.Error(), expectedMsg)
-	}
-
-	if !errors.Is(wrappedErr, errParsing) {
-		t.Error("WrapParseError should wrap the original error")
-	}
-}

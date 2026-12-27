@@ -49,10 +49,6 @@ var (
 	// not present in the builtin catalog for the target locale.
 	ErrTranslationKeyUnknown = errors.New("翻譯 key 不存在於內建字典")
 
-	// ErrTranslationKeyMissing is returned when user JSON omits a key
-	// that the builtin catalog defines (caller must provide complete coverage).
-	ErrTranslationKeyMissing = errors.New("翻譯 key 缺失")
-
 	// ErrTranslationFormatVerbUnsupported is returned when a translation value
 	// contains %w (Go's wrap-error verb, not supported by fmt.Sprintf).
 	ErrTranslationFormatVerbUnsupported = errors.New("翻譯字串含不支援的 format verb %w")
@@ -919,11 +915,6 @@ func (*I18n) formatKeyWithArgs(key string, args []any) string {
 	}
 
 	return key
-}
-
-// GetSupportedLocales returns list of supported locales.
-func (*I18n) GetSupportedLocales() []Locale {
-	return []Locale{LocaleZhTW, LocaleZhCN, LocaleEnUS, LocaleJaJP}
 }
 
 // localeNames maps locales to their display names.

@@ -194,27 +194,6 @@ func (w *SizeRotatingWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Sync 對底層 *os.File 觸發 fsync,把 page cache 內已寫入但尚未落盤的 log 強制
-// 寫到 disk。配套:Logger.Fatal 在 os.Exit 之前呼叫此函式,確保最後一筆
-// Fatal 訊息 crash-durable。
-//
-// idempotent: file == nil(已 Close / rotation fallback 失敗)直接 return nil,
-// 不報 error — Fatal path 不能因 Sync 失敗 hang。其他狀況呼叫 *os.File.Sync。
-// 用 w.mu 短鎖避免 Sync 與 Write / Close / rotateLocked 並發,但 Sync 本身是
-// blocking syscall,長鎖會拖慢 hot Write — 此處只 Sync,不做其他 IO,所以鎖
-// 區間極短。
-func (w *SizeRotatingWriter) Sync() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.file == nil {
-		return nil
-	}
-	if err := w.file.Sync(); err != nil {
-		return fmt.Errorf("log file sync: %w", err)
-	}
-	return nil
-}
-
 // Close 關閉底層 file 並解除 process-wide registry 佔位。
 // caller 應在程式結束前呼叫;同個 logPath 在 Close 後可被重新 NewSizeRotatingWriter。
 //

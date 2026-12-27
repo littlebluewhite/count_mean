@@ -27,9 +27,7 @@ Only **cross-package** tests live under `test/`:
 ```
 test/
 ├── benchmark/
-│   ├── benchmark_test.go           # Custom benchmark tests
-│   ├── standard_benchmark_test.go  # Standard Go benchmarks
-│   └── benchmark_demo.go           # Demo and examples
+│   └── standard_benchmark_test.go  # Standard Go benchmarks
 ├── integration/                    # End-to-end / multi-package integration
 ├── phase_sync_test/                # Phase-sync specific E2E
 └── testdata/                       # Shared test fixtures
@@ -46,19 +44,6 @@ test/
 
 ### Task 13.1: Standard Go Benchmarks
 
-The project now includes both custom benchmarks and standard Go benchmarks:
-
-#### Custom Benchmarks (Legacy)
-```go
-// Custom benchmark approach
-benchmarker := benchmark.NewBenchmarker(cfg)
-metrics := benchmarker.Benchmark("Test Name", func() error {
-    // Test logic
-    return nil
-})
-```
-
-#### Standard Go Benchmarks (New)
 ```go
 // Standard Go benchmark format
 func BenchmarkSomething(b *testing.B) {

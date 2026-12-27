@@ -5,7 +5,6 @@ package errors
 
 import (
 	"errors"
-	"fmt"
 )
 
 // Calculator sentinel errors - use errors.Is() to check.
@@ -113,9 +112,4 @@ func NewCalculatorErrorWithContext(sentinel error, message string, context map[s
 		Message:  message,
 		Context:  context,
 	}
-}
-
-// WrapParseError wraps a parsing error with row/column context.
-func WrapParseError(row, col int, err error) error {
-	return fmt.Errorf("parsing error at row %d, col %d: %w", row, col, err)
 }

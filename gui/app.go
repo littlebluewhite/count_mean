@@ -286,8 +286,7 @@ func (a *App) GetVersion() (out string) {
 
 // ChartResult holds the result of chart generation.
 type ChartResult struct {
-	OutputPath  string `json:"outputPath"`
-	HTMLContent string `json:"htmlContent"`
-	Success     bool   `json:"success"`
-	Message     string `json:"message"`
+	OutputPath string `json:"outputPath"`
+	Success    bool   `json:"success"`
+	Message    string `json:"message"`
 }

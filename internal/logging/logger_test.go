@@ -72,27 +72,6 @@ func TestLogger_WithContext(t *testing.T) {
 	}
 }
 
-func TestLogger_WithError(t *testing.T) {
-	var buf bytes.Buffer
-	logger := NewLogger(LevelInfo, &buf, true) // Use JSON format for easier testing
-
-	testErr := stderrors.New("test error")
-	errorLogger := logger.WithError(testErr)
-
-	// Test that error logger was created
-	if errorLogger == nil {
-		t.Error("error logger should not be nil")
-	}
-
-	// Test that error appears in JSON output
-	errorLogger.Info("test message")
-
-	output := buf.String()
-	if !strings.Contains(output, "test error") {
-		t.Error("output should contain error message")
-	}
-}
-
 func TestLogLevel_String(t *testing.T) {
 	tests := []struct {
 		level LogLevel
@@ -102,7 +81,6 @@ func TestLogLevel_String(t *testing.T) {
 		{LevelInfo, "INFO"},
 		{LevelWarn, "WARN"},
 		{LevelError, "ERROR"},
-		{LevelFatal, "FATAL"},
 		{LogLevel(999), "UNKNOWN"},
 	}
 
@@ -163,9 +141,6 @@ func TestLogger_LogLevels(t *testing.T) {
 				logger.Warn("test message")
 			case LevelError:
 				logger.Error("test message", nil)
-			case LevelFatal:
-				// Skip Fatal level in tests as it would exit the program
-				_ = logger // no-op to satisfy linter
 			}
 
 			if tt.shouldLog {
@@ -350,7 +325,6 @@ func TestConvenienceFunctions(t *testing.T) {
 	}
 
 	// Test that global convenience functions exist and can be called
-	Debug("global debug test")
 	Info("global info test")
 	Warn("global warn test")
 	Error("global error test", nil)
@@ -1294,8 +1268,8 @@ func TestCallerDepth_DirectMethod(t *testing.T) {
 // TestCallerDepth_PackageWrapper 經驗性證明包級 wrapper(logging.Info)呼叫後
 // LogEntry.File / Line 精準指向呼叫端所在行。
 //
-// 包級 wrapper 改為直接呼叫 logImpl(skip=3),繞過方法那一帧,
-// 所以 skip 數學與直接方法路徑相同,均為 3。
+// 包級 wrapper 直接呼叫 logImpl,繞過方法那一帧,
+// 所以呼叫深度與直接方法路徑相同,均為 3。
 //
 // 裝 default logger:直接寫 defaultLogger(包內 test,同 package)並以
 // t.Cleanup 還原,確保不污染其他 test。
@@ -1331,41 +1305,6 @@ func TestCallerDepth_PackageWrapper(t *testing.T) {
 	// Line 必須等於 logging.Info 所在行(緊接 runtime.Caller(0) 下一行 → wantLine+1)
 	if entry.Line != wantLine+1 {
 		t.Errorf("Line 應為 %d (呼叫行),got %d", wantLine+1, entry.Line)
-	}
-}
-
-// TestCallerDepth_FatalMethod 經驗性證明 Fatal 方法呼叫後
-// LogEntry.File / Line 精準指向呼叫端所在行,且 exitFunc 被觸發。
-//
-// 使用 exitFunc 注入點覆寫,避免 os.Exit 終止測試 runner。
-func TestCallerDepth_FatalMethod(t *testing.T) {
-	var buf bytes.Buffer
-	l := NewLogger(LevelDebug, &buf, true)
-
-	// 備份並覆寫 exitFunc,捕獲退出呼叫
-	origExit := exitFunc
-	exitCalled := false
-	exitFunc = func(code int) { exitCalled = true }
-	t.Cleanup(func() { exitFunc = origExit })
-
-	_, _, wantLine, _ := runtime.Caller(0)
-	l.Fatal("probe-fatal", nil) // 必須緊接上一行 runtime.Caller(0)
-
-	entry := parseCallerEntry(t, &buf)
-
-	// File 必須指向本測試檔案
-	if entry.File != "logger_test.go" {
-		t.Errorf("File 應為 logger_test.go,got %q", entry.File)
-	}
-
-	// Line 必須等於 l.Fatal 所在行(緊接 runtime.Caller(0) 下一行 → wantLine+1)
-	if entry.Line != wantLine+1 {
-		t.Errorf("Line 應為 %d (呼叫行),got %d", wantLine+1, entry.Line)
-	}
-
-	// exitFunc 必須已被觸發
-	if !exitCalled {
-		t.Error("Fatal 應觸發 exitFunc,但未觸發")
 	}
 }
 

@@ -1,10 +1,6 @@
 package gui
 
-import (
-	"errors"
-
-	"count_mean/internal/maxmean"
-)
+import "errors"
 
 // Sentinel errors for validation.
 var (
@@ -21,5 +17,4 @@ var (
 	ErrLocaleUnsupported  = errors.New("不支援的 locale")
 	ErrInvalidPhasePoint  = errors.New("無效的分期點代碼")
 	ErrInvalidPhaseRange  = errors.New("分期時間區間不合法（起始須小於結束且為有限值）")
-	ErrNoCSVFilesInFolder = maxmean.ErrNoCSVFilesInFolder
 )

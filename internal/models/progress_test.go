@@ -37,8 +37,6 @@ func TestProgressTracker_SingleGoroutineCallbackContract(t *testing.T) {
 
 	tracker.Complete("done")
 
-	assert.True(t, tracker.IsCompleted(), "tracker should report completed after final UpdateProgress")
-	assert.Equal(t, float64(100), tracker.GetProgress(), "GetProgress should reach 100%% at completion")
 	assert.GreaterOrEqual(t, callCount.Load(), int32(totalSteps),
 		"expected callback to be invoked at least %d times (got %d)", totalSteps, callCount.Load())
 	assert.Equal(t, int32(totalSteps), lastStep.Load(),
@@ -173,15 +171,5 @@ func TestProgressTracker_ZeroTotalStepsGuard(t *testing.T) {
 		if info.EstimatedTime == "完成" {
 			t.Errorf("frame %d EstimatedTime 不該標「完成」(totalSteps==0):%q", i, info.EstimatedTime)
 		}
-	}
-}
-
-// TestProgressTracker_ZeroTotalStepsGetProgress 釘住 GetProgress 在 totalSteps==0
-// 時不被 修法回退影響 — 既有 nil-guard 邏輯維持 (回 0,不 NaN)。
-func TestProgressTracker_ZeroTotalStepsGetProgress(t *testing.T) {
-	tracker := NewProgressTracker(0, nil)
-	got := tracker.GetProgress()
-	if got != 0 {
-		t.Errorf("GetProgress() with totalSteps==0 = %v, want 0", got)
 	}
 }

@@ -3,8 +3,6 @@
 // constants, BOM helpers, precision handling, and string-to-number conversion.
 package util
 
-import "cmp"
-
 // Number is a constraint that permits any integer or floating-point type.
 // 適用於 max / min / sum 等 operations，這些對整數型別無精度損失。
 type Number interface {
@@ -19,7 +17,3 @@ type Number interface {
 type Float interface {
 	~float32 | ~float64
 }
-
-// Ordered is a constraint that permits any ordered type (for comparisons).
-// It's an alias to the standard library's cmp.Ordered.
-type Ordered = cmp.Ordered

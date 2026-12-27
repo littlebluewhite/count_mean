@@ -11,7 +11,7 @@ import (
 )
 
 // cciCancelCheckInterval 控制 CalculateCCITimeSeries 在 hot loop 多久檢查一次 ctx.Done()。
-// 4096 與 internal/calculator/sliding_window.slidingWindowCtxCheckInterval 對齊：
+// 4096：
 // throughput / cancel-latency 折衷，300k 點上 mid-flight cancel 在 < 1s 內回應，
 // 同時 hot-loop overhead 約 0.02%（每 4096 次 +1 select）。
 const cciCancelCheckInterval = 4096
