@@ -14,6 +14,8 @@ func TestI18nIntegration(t *testing.T) {
 	if err := logging.InitLogger(logging.LevelInfo, t.TempDir(), false); err != nil {
 		t.Fatalf("日誌初始化失敗: %v", err)
 	}
+	// Windows 不能刪除仍開著的檔案:TempDir 清理前先釋放 app.log。
+	t.Cleanup(func() { _ = logging.ShutdownLogger() })
 
 	logger := logging.GetLogger("i18n_integration_test")
 	logger.Info("國際化集成測試開始")

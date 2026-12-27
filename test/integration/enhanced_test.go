@@ -48,6 +48,8 @@ func TestIntegrationFullWorkflow(t *testing.T) {
 	// Initialize logging for tests
 	err := logging.InitLogger(logging.LevelDebug, tempDir, false)
 	require.NoError(t, err)
+	// Windows 不能刪除仍開著的檔案:TempDir 清理前先釋放 app.log。
+	t.Cleanup(func() { _ = logging.ShutdownLogger() })
 
 	t.Run("CompleteEMGDataProcessing", func(t *testing.T) {
 		// Create test CSV data
