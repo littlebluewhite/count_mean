@@ -9,7 +9,7 @@
     "test": "node --test src/*.test.mjs src/panels/*.test.mjs"
   },
   "devDependencies": {
-    "happy-dom": "^20.14.6",
-    "vite": "^8.3.4"
+    "happy-dom": "^21.0.4",
+    "vite": "^8.4.6"
   }
 }

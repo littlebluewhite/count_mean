@@ -15,7 +15,11 @@ import { Window } from 'happy-dom';
 // ----- setup helper -----
 
 async function setup() {
-    const window = new Window({ url: 'http://localhost:34115/' });
+    const window = new Window({
+        url: 'http://localhost:34115/',
+        // happy-dom 21 起預設關閉 iframe 載入,contentWindow 會是 null。
+        settings: { enableIframePageLoading: true },
+    });
     globalThis.window = window;
     globalThis.document = window.document;
     globalThis.MessageEvent = window.MessageEvent;
