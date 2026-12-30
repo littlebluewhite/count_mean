@@ -148,15 +148,13 @@ func TestSizeRotatingWriter_AllowsReopenAfterClose(t *testing.T) {
 // TestSizeRotatingWriter_AbsolutePathDedup 守護:registry key 用 absolute path —
 // "./logs/x.log" 與 "/abs/.../logs/x.log" 應被視為同一個 path,不能繞過偵測。
 func TestSizeRotatingWriter_AbsolutePathDedup(t *testing.T) {
-	// Windows runner cwd 在 D: drive,t.TempDir 在 C: drive (AppData\Local\Temp),
-	// filepath.Rel(cwd=D:\..., absPath=C:\...) 在 Windows 上無法計算跨 drive 相對
-	// 路徑 (test 設計限制,非 production bug)。留待 #14 補 same-drive fixture。
-	if runtime.GOOS == "windows" {
-		t.Skip("pre-existing Windows cross-drive Rel issue from 7682042, tracked in #14")
+	// 在暫存目錄內建立兩種路徑,避免 Windows 上 cwd 與 TempDir 分屬不同磁碟機。
+	t.Chdir(t.TempDir())
+	const relPath = "abs_dedup.log"
+	absPath, err := filepath.Abs(relPath)
+	if err != nil {
+		t.Fatalf("abs path: %v", err)
 	}
-
-	dir := t.TempDir()
-	absPath := filepath.Join(dir, "abs_dedup.log")
 
 	// 用 absolute 路徑開
 	first, err := NewSizeRotatingWriter(absPath, 100, 3)
@@ -166,15 +164,6 @@ func TestSizeRotatingWriter_AbsolutePathDedup(t *testing.T) {
 	defer first.Close()
 
 	// 用 relative 路徑開同個檔 — 必須仍被偵測
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	relPath, err := filepath.Rel(cwd, absPath)
-	if err != nil {
-		t.Fatalf("rel path: %v", err)
-	}
-
 	second, err := NewSizeRotatingWriter(relPath, 100, 3)
 	if err == nil {
 		_ = second.Close()
@@ -523,24 +512,6 @@ func TestRotation_MaxBackupsDecrease_OldFilesDeleted(t *testing.T) {
 // key 才會對齊;否則 reopen 用未 canonicalize 的 path 會與 stored key 不同,
 // test 反而誤通過。
 func TestRotation_AbsPathStoredAtConstruction(t *testing.T) {
-	// Windows 上 t.Cleanup TempDir RemoveAll 報「being used by another process」—
-	// production code 可能有 file-handle 未正確釋放的 bug,或 Windows share-mode
-	// 行為差異所致。本 PR 與 logging 無關,留待 #14 修。
-	if runtime.GOOS == "windows" {
-		t.Skip("pre-existing Windows file-handle issue from 7682042, tracked in #14")
-	}
-
-	// 保存原 cwd,test 結束還原(避免污染其他 test)
-	origCwd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chdir(origCwd); err != nil {
-			t.Errorf("restore cwd: %v", err)
-		}
-	})
-
 	// macOS: /var → /private/var symlink。 t.TempDir 回 /var/...,但 chdir
 	// 進去後 os.Getwd 回 /private/var/...。 必須 EvalSymlinks 統一,否則 registry
 	// key (基於 cwd) 與 reopen 用的 path 形式不同,test 觀察不到 bug。
@@ -553,16 +524,15 @@ func TestRotation_AbsPathStoredAtConstruction(t *testing.T) {
 		t.Fatalf("evalsymlinks dirB: %v", err)
 	}
 
-	// 切到 dirA,用 relative path 開 writer
-	if err := os.Chdir(dirA); err != nil {
-		t.Fatalf("chdir to dirA: %v", err)
-	}
+	// t.Chdir 在 TempDir 清理前還原 cwd,避免 Windows 刪除仍在使用的目錄。
+	t.Chdir(dirA)
 
 	relPath := "rel.log"
 	w, err := NewSizeRotatingWriter(relPath, 100, 3)
 	if err != nil {
 		t.Fatalf("open in dirA: %v", err)
 	}
+	defer w.Close() // 寫入或切換目錄失敗時也要釋放檔案。
 
 	// 寫一點內容,確保 file 真的開在 dirA
 	if _, err := w.Write([]byte("dirA content\n")); err != nil {
@@ -570,9 +540,7 @@ func TestRotation_AbsPathStoredAtConstruction(t *testing.T) {
 	}
 
 	// **關鍵 step**: chdir 到 dirB — 模擬 caller 在 writer 生命週期內變更 cwd
-	if err := os.Chdir(dirB); err != nil {
-		t.Fatalf("chdir to dirB: %v", err)
-	}
+	t.Chdir(dirB)
 
 	// 此時 Close — 若 Close 用 filepath.Abs(w.basePath) 重算,會算出 dirB/rel.log
 	// (錯的 key),registry 內 dirA/rel.log 不被 delete → leak。
